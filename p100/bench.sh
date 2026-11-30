@@ -18,6 +18,8 @@ M8B=/mnt/modelli-ai/p100-models/llama8b/Meta-Llama-3.1-8B-Instruct-Q4_K_M.gguf
 M27B=/mnt/modelli-ai/qwen38-27b/Qwen3.8-27B-UD-Q5_K_M.gguf
 MMOE=/mnt/modelli-ai/hidra-30b/HIDra-30B-A3B-Q5_K_M.gguf
 MINK=/mnt/vmssd/modelli-ai/inkling2-mini/Inkling-2-Mini-UD-Q8_K_XL.gguf
+# Inkling ha 48 posizioni ma solo le prime 24 hanno pesi: -ts le ribilancia; ubatch piccolo per i buffer di calcolo
+INK_ARGS="-b 512 -ub 128"
 WIKI=$HOME/p100-bench/data/wikitext-2-raw/wiki.test.raw
 
 # nome | GPU | strumento | argomenti
@@ -30,8 +32,8 @@ TESTS=(
   "moe-2gpu-layer|2,3|bench|-m $MMOE -sm layer"
   "moe-4gpu-layer|0,1,2,3|bench|-m $MMOE -sm layer"
   "moe-4gpu-tensor|0,1,2,3|bench|-m $MMOE -sm tensor"
-  "inkling-2gpu-layer|2,3|bench|-m $MINK -sm layer"
-  "inkling-4gpu-layer|0,1,2,3|bench|-m $MINK -sm layer"
+  "inkling-2gpu-layer|2,3|bench|-m $MINK -sm layer $INK_ARGS -ts 12/37"
+  "inkling-4gpu-layer|0,1,2,3|bench|-m $MINK -sm layer $INK_ARGS -ts 6/6/6/31"
   "ppl-8b-1gpu|2|ppl|-m $M8B"
   "ppl-27b-4gpu-tensor|0,1,2,3|ppl|-m $M27B -sm tensor"
 )
