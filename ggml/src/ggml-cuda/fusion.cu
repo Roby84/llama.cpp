@@ -8,6 +8,7 @@
 #include "mmq.cuh"
 #include "mmq-few.cuh"
 #include "mmvf.cuh"
+#include "mmvq-gp100.cuh"
 #include "mmvq.cuh"
 #include "moe-weighted-reduction.cuh"
 #include "norm.cuh"
@@ -162,7 +163,9 @@ bool ggml_cuda_should_fuse_mul_mat_vec_q(const ggml_tensor * tensor) {
                              (src1->type == GGML_TYPE_F32 || src1->type == GGML_TYPE_BF16) && dst->type == GGML_TYPE_F32;
 
     // fusion is not universally faster on Pascal
-    if (cc < GGML_CUDA_CC_VOLTA) {
+    if (cc == GGML_CUDA_CC_PASCAL && tensor->op == GGML_OP_MUL_MAT && ggml_cuda_gp100_mmvq_fusable_type(src0->type)) {
+        // GP100 has its own fp16 kernel that computes gate, up and the GLU in one pass (mmvq-gp100.cu)
+    } else if (cc < GGML_CUDA_CC_VOLTA) {
         return false;
     }
     //we only support fusion for ncols_dst = 1
@@ -2390,7 +2393,8 @@ int ggml_cuda_try_fuse(ggml_backend_cuda_context * cuda_ctx, ggml_cgraph * cgrap
             break;
         }
 
-        if (ggml_cuda_should_fuse_mul_mat_vec_q(mm_node)) {
+        // GP100: the fp16 kernel takes no bias, so a fused ADD would fall back to the int8 kernel (as upstream, don't fuse)
+        if (ggml_cuda_info().devices[cuda_ctx->device].cc != GGML_CUDA_CC_PASCAL && ggml_cuda_should_fuse_mul_mat_vec_q(mm_node)) {
             ggml_cuda_mul_mat_vec_q(*cuda_ctx, src0, src1, ids, bias_node, &fusion_data);
             fused_mul_mat_vec = true;
             fused_node_count  = 2;
@@ -2428,7 +2432,13 @@ int ggml_cuda_try_fuse(ggml_backend_cuda_context * cuda_ctx, ggml_cgraph * cgrap
     }
 
     if (ggml_cuda_can_fuse(cgraph, i, { GGML_OP_RMS_NORM, GGML_OP_MUL }, {})) {
-        ggml_cuda_op_rms_norm_fused(*cuda_ctx, node, cgraph->nodes[i + 1]);
+        bool mm_reads = false; // the normed rows feed a matmul (which then takes its activations from the cache)
+        for (int j = i + 2; j < std::min(cgraph->n_nodes, i + 16) && !mm_reads; ++j) {
+            mm_reads = cgraph->nodes[j]->op == GGML_OP_MUL_MAT && cgraph->nodes[j]->src[1] == cgraph->nodes[i + 1];
+        }
+        if (!ggml_cuda_gp100_rms_norm_mul(*cuda_ctx, node, cgraph->nodes[i + 1], mm_reads)) {
+            ggml_cuda_op_rms_norm_fused(*cuda_ctx, node, cgraph->nodes[i + 1]);
+        }
         return 1;
     }
 
