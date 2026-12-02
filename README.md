@@ -1,5 +1,7 @@
 # llama.cpp
 
+> **Tesla P100 fork:** this branch carries CUDA patches for the P100 (sm_60), with benchmarks and tuned settings per model. See [p100/README.md](p100/README.md). If it helps with your P100s, a star helps other owners find it.
+
 ![llama.cpp](https://raw.githubusercontent.com/ggml-org/llama-brand/refs/heads/master/logo/svg/cover/llama-cpp/cover-llama-cpp-dark.svg)
 
 <div align="center">
